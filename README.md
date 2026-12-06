@@ -75,6 +75,7 @@ adb install -r pclauncher.apk
 │   ├── values/strings.xml                 # строковые ресурсы
 │   ├── drawable/                          # фоны плиток и иконка приложения
 │   └── drawable-xhdpi/, drawable-xxhdpi/  # иконки сети, VPN, Papirus и др.
+├── licenses/Papirus-GPL-3.0.txt           # текст лицензии иконок Papirus
 └── assets/wall.jpg                        # обои рабочего стола
 ```
 
@@ -93,6 +94,18 @@ adb install -r pclauncher.apk
 - Системные настройки Android.
 
 Пресет дополнительно пишется в `preset.txt` в каталоге `getExternalFilesDir(null)` приложения (`Android/data/com.knif3man.pclauncher/files/`).
+
+## Иконки и лицензии
+
+Иконки приложений `res/drawable-*/papirus_*.png` (YouTube, YouTube Music, VLC, Jellyfin, Moonlight, Яндекс.Браузер, VK, Google Play) взяты из темы **[Papirus Icon Theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme)** и распространяются по лицензии **GNU GPL v3.0**. Полный текст лицензии — в [`licenses/Papirus-GPL-3.0.txt`](licenses/Papirus-GPL-3.0.txt).
+
+- Авторы темы: [Papirus Development Team](https://github.com/PapirusDevelopmentTeam).
+- Исходники иконок (SVG): https://github.com/PapirusDevelopmentTeam/papirus-icon-theme
+- GPLv3 не требует размещать подпись автора в интерфейсе приложения, но требует передавать получателям текст лицензии и обеспечивать доступ к исходникам — ссылки выше и файл лицензии это закрывают.
+- Логотипы в иконках принадлежат соответствующим правообладателям (Google, VK, VideoLAN, Jellyfin и др.) и используются только для обозначения самих приложений; тема Papirus не имеет одобрения от владельцев товарных знаков.
+- Остальные иконки (`ic_wifi`, `ic_eth`, `ic_vpn`, `ic_bell`, `ic_settings`, `ic_more`) — служебная графика лаунчера.
+
+Если проект планируется распространять под собственной (не GPL) лицензией, набор Papirus стоит заменить на иконки с разрешительной лицензией (CC0, Apache-2.0) или на системные иконки приложений, которые лаунчер уже умеет загружать через `PackageManager`.
 
 ## Технические детали
 
