@@ -17,9 +17,12 @@ import android.graphics.drawable.StateListDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -33,6 +36,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.FileWriter;
 
 import java.io.InputStream;
@@ -52,11 +56,13 @@ import java.util.Set;
 public class HomeActivity extends Activity {
 
     private static final String PREF = "pc";
+    private static final int REQ_PICK_WALL = 1001;
     private final List<View> tiles = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", new Locale("ru"));
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEE, d MMM", new Locale("ru"));
 
+    private ImageView wall;
     private TextView clock, date, status;
     private ImageView netIcon;
     private ImageView vpnIcon;
@@ -176,13 +182,8 @@ public class HomeActivity extends Activity {
         pm = getPackageManager();
         prefs = getSharedPreferences(PREF, MODE_PRIVATE);
 
-        ImageView wall = findViewById(R.id.wall);
-        BitmapFactory.Options opt = new BitmapFactory.Options();
-        opt.inSampleSize = 2;
-        try (InputStream in = getAssets().open("wall.jpg")) {
-            Bitmap bmp = BitmapFactory.decodeStream(in, null, opt);
-            if (bmp != null) wall.setImageBitmap(bmp);
-        } catch (Exception ignored) { }
+        wall = findViewById(R.id.wall);
+        loadWallpaper();
 
         clock = findViewById(R.id.clock);
         date = findViewById(R.id.date);
@@ -218,6 +219,125 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
+    }
+
+    // ---------------- wallpaper ----------------
+
+    private File customWallFile() {
+        return new File(getFilesDir(), "wall_custom.jpg");
+    }
+
+    private void loadWallpaper() {
+        File custom = customWallFile();
+        Bitmap bmp = custom.isFile() ? decodeWallpaper(custom) : null;
+        if (bmp != null) {
+            wall.setImageBitmap(bmp);
+            return;
+        }
+        try (InputStream in = getAssets().open("wall.jpg")) {
+            BitmapFactory.Options opt = new BitmapFactory.Options();
+            opt.inSampleSize = 2;
+            bmp = BitmapFactory.decodeStream(in, null, opt);
+            if (bmp != null) wall.setImageBitmap(bmp);
+        } catch (Exception ignored) { }
+    }
+
+    private Bitmap decodeWallpaper(File f) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+            int reqW = getResources().getDisplayMetrics().widthPixels;
+            int reqH = getResources().getDisplayMetrics().heightPixels;
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= reqW
+                    && bounds.outHeight / (sample * 2) >= reqH) sample *= 2;
+
+            BitmapFactory.Options opt = new BitmapFactory.Options();
+            opt.inSampleSize = sample;
+            return BitmapFactory.decodeFile(f.getAbsolutePath(), opt);
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
+    }
+
+    private boolean saveWallpaperFrom(Uri uri) {
+        File tmp = new File(getFilesDir(), "wall_custom.tmp");
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(tmp)) {
+            if (in == null) return false;
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (Exception e) {
+            tmp.delete();
+            return false;
+        }
+        File dst = customWallFile();
+        if (!tmp.renameTo(dst)) {
+            tmp.delete();
+            return false;
+        }
+        return true;
+    }
+
+    private void chooseWallpaper() {
+        final String[] items = {"Выбрать изображение", "Стандартные обои"};
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Обои")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) pickWallpaper();
+                    else resetWallpaper();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void pickWallpaper() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            Intent pick = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+            try {
+                startActivityForResult(pick, REQ_PICK_WALL);
+                return;
+            } catch (Exception ignored) { }
+        }
+        Intent get = new Intent(Intent.ACTION_GET_CONTENT)
+                .setType("image/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(get, REQ_PICK_WALL);
+            return;
+        } catch (Exception ignored) { }
+        Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(open, REQ_PICK_WALL);
+        } catch (Exception e) {
+            Toast.makeText(this, "На этом устройстве нет выбора изображений",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void resetWallpaper() {
+        boolean deleted = customWallFile().delete();
+        loadWallpaper();
+        Toast.makeText(this, deleted ? "Стандартные обои" : "Обои уже стандартные",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != REQ_PICK_WALL || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (saveWallpaperFrom(data.getData())) {
+            loadWallpaper();
+            Toast.makeText(this, "Обои обновлены", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "Не удалось загрузить изображение", Toast.LENGTH_SHORT).show();
+        }
     }
 
     // ---------------- data ----------------
@@ -589,6 +709,7 @@ public class HomeActivity extends Activity {
         final String[] items = {
                 "Сортировка",
                 "Строк на экране",
+                "Обои",
                 "Цветовая схема",
                 "Скрытые приложения",
                 "Сохранить пресет",
@@ -601,11 +722,12 @@ public class HomeActivity extends Activity {
                 .setItems(items, (d, which) -> {
                     if (which == 0) chooseSort();
                     else if (which == 1) chooseRows();
-                    else if (which == 2) chooseTheme();
-                    else if (which == 3) chooseHidden();
-                    else if (which == 4) savePreset();
-                    else if (which == 5) restorePreset();
-                    else if (which == 6) {
+                    else if (which == 2) chooseWallpaper();
+                    else if (which == 3) chooseTheme();
+                    else if (which == 4) chooseHidden();
+                    else if (which == 5) savePreset();
+                    else if (which == 6) restorePreset();
+                    else if (which == 7) {
                         SharedPreferences.Editor ed = prefs.edit();
                         for (AppEntry e : allApps) ed.remove("c:" + e.key);
                         ed.apply();
