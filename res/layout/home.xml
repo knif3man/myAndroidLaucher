@@ -19,9 +19,19 @@
         <ImageView android:id="@+id/vpn_icon" android:layout_width="36dp" android:layout_height="36dp"
             android:layout_marginLeft="6dp" android:padding="6dp" android:src="@drawable/ic_vpn"
             android:focusable="true" android:clickable="true" android:contentDescription="VPN"/>
-        <ImageView android:id="@+id/bell_icon" android:layout_width="36dp" android:layout_height="36dp"
-            android:layout_marginLeft="6dp" android:padding="6dp" android:src="@drawable/ic_bell"
-            android:focusable="true" android:clickable="true" android:contentDescription="Уведомления"/>
+        <FrameLayout android:layout_width="40dp" android:layout_height="40dp"
+            android:layout_marginLeft="6dp" android:focusable="false">
+            <ImageView android:id="@+id/bell_icon" android:layout_width="36dp" android:layout_height="36dp"
+                android:layout_gravity="center" android:padding="6dp" android:src="@drawable/ic_bell"
+                android:focusable="true" android:clickable="true" android:contentDescription="Уведомления"/>
+            <TextView android:id="@+id/bell_badge" android:layout_width="wrap_content"
+                android:layout_height="16dp" android:layout_gravity="top|end"
+                android:minWidth="16dp" android:gravity="center" android:paddingLeft="3dp"
+                android:paddingRight="3dp" android:textSize="10sp" android:textColor="#FFFFFFFF"
+                android:background="@drawable/badge_bg" android:visibility="gone"
+                android:focusable="false" android:clickable="false"
+                android:importantForAccessibility="no"/>
+        </FrameLayout>
         <ImageView android:id="@+id/taskbar_settings" android:layout_width="36dp"
             android:layout_height="36dp" android:layout_marginLeft="6dp" android:padding="6dp"
             android:src="@drawable/ic_settings" android:focusable="true" android:clickable="true"

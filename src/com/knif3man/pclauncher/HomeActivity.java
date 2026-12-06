@@ -3,9 +3,12 @@ package com.knif3man.pclauncher;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContentUris;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -70,8 +73,11 @@ public class HomeActivity extends Activity {
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", new Locale("ru"));
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEE, d MMM", new Locale("ru"));
 
+    private final BroadcastReceiver notifReceiver = new NotifBadgeReceiver(this);
+
     private ImageView wall;
     private TextView clock, date, status;
+    private TextView bellBadge;
     private ImageView netIcon;
     private ImageView vpnIcon;
     private SharedPreferences prefs;
@@ -189,6 +195,14 @@ public class HomeActivity extends Activity {
 
         pm = getPackageManager();
         prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+        try {
+            IntentFilter filter = new IntentFilter(NotifService.ACTION_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(notifReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(notifReceiver, filter);
+            }
+        } catch (Exception ignored) { }
         requestNotificationPermissionIfNeeded();
 
         wall = findViewById(R.id.wall);
@@ -199,6 +213,7 @@ public class HomeActivity extends Activity {
         status = findViewById(R.id.status);
         netIcon = findViewById(R.id.net_icon);
         vpnIcon = findViewById(R.id.vpn_icon);
+        bellBadge = findViewById(R.id.bell_badge);
         findViewById(R.id.taskbar_settings).setOnClickListener(v -> showSettings());
         findViewById(R.id.bell_icon).setOnClickListener(v -> openNotifications());
         netIcon.setOnClickListener(v -> openNetworkSettings());
@@ -210,6 +225,7 @@ public class HomeActivity extends Activity {
         scheduleTick();
         applyTheme();
         build();
+        updateNotificationBadge();
     }
 
     @Override protected void onResume() {
@@ -217,6 +233,7 @@ public class HomeActivity extends Activity {
         allApps.clear();
         build();
         updateNetwork();
+        updateNotificationBadge();
         focusFirst();
     }
 
@@ -227,6 +244,7 @@ public class HomeActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(notifReceiver); } catch (Exception ignored) { }
         super.onDestroy();
     }
 
@@ -997,6 +1015,21 @@ public class HomeActivity extends Activity {
         try { startActivity(new Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)); return; }
         catch (Exception ignored) { }
         try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Exception ignored) { }
+    }
+
+    void updateNotificationBadge() {
+        if (bellBadge == null) return;
+        int count = hasNotificationAccess() ? NotifService.snapshot().size() : 0;
+        View bell = findViewById(R.id.bell_icon);
+        if (bell != null) {
+            bell.setContentDescription(count > 0 ? "Уведомления: " + count : "Уведомления");
+        }
+        if (count <= 0) {
+            bellBadge.setVisibility(View.GONE);
+        } else {
+            bellBadge.setText(count > 9 ? "9+" : String.valueOf(count));
+            bellBadge.setVisibility(View.VISIBLE);
+        }
     }
 
     private void openNotifications() {

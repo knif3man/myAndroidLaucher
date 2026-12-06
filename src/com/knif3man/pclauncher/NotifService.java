@@ -18,6 +18,8 @@ import java.util.List;
  */
 public class NotifService extends NotificationListenerService {
 
+    public static final String ACTION_CHANGED = "com.knif3man.pclauncher.NOTIFICATIONS_CHANGED";
+
     public static class Item {
         public String key;
         public String pkg;
@@ -80,6 +82,7 @@ public class NotifService extends NotificationListenerService {
             ITEMS.add(0, item);
             while (ITEMS.size() > MAX) ITEMS.remove(ITEMS.size() - 1);
         }
+        notifyChanged();
     }
 
     @Override
@@ -90,6 +93,13 @@ public class NotifService extends NotificationListenerService {
                 if (sbn.getKey().equals(ITEMS.get(i).key)) ITEMS.remove(i);
             }
         }
+        notifyChanged();
+    }
+
+    private void notifyChanged() {
+        try {
+            sendBroadcast(new Intent(ACTION_CHANGED).setPackage(getPackageName()));
+        } catch (Exception ignored) { }
     }
 
     private String appLabel(String pkg) {
