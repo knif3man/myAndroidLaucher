@@ -1,12 +1,15 @@
 package com.knif3man.pclauncher;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
+import android.content.ContentUris;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -20,6 +23,7 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
@@ -57,6 +61,8 @@ public class HomeActivity extends Activity {
 
     private static final String PREF = "pc";
     private static final int REQ_PICK_WALL = 1001;
+    private static final int REQ_STORAGE = 1002;
+    private static final int REQ_NOTIFICATIONS = 1003;
     private final List<View> tiles = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", new Locale("ru"));
@@ -181,6 +187,7 @@ public class HomeActivity extends Activity {
 
         pm = getPackageManager();
         prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+        requestNotificationPermissionIfNeeded();
 
         wall = findViewById(R.id.wall);
         loadWallpaper();
@@ -284,15 +291,248 @@ public class HomeActivity extends Activity {
     }
 
     private void chooseWallpaper() {
-        final String[] items = {"Выбрать изображение", "Стандартные обои"};
+        final String[] items = {"Изображения на устройстве", "Системный выбор…", "Стандартные обои"};
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Обои")
                 .setItems(items, (d, which) -> {
-                    if (which == 0) pickWallpaper();
-                    else resetWallpaper();
+                    if (which == 0) {
+                        if (hasImagePermission()) scanImagesThenShow();
+                        else requestPermissions(new String[]{imagePermission()}, REQ_STORAGE);
+                    } else if (which == 1) {
+                        pickWallpaper();
+                    } else {
+                        resetWallpaper();
+                    }
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
+    }
+
+    private String imagePermission() {
+        return Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_IMAGES
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    private boolean hasImagePermission() {
+        return granted(imagePermission());
+    }
+
+    private boolean granted(String permission) {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean hasNotificationPermission() {
+        return Build.VERSION.SDK_INT < 33
+                || granted(Manifest.permission.POST_NOTIFICATIONS);
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (hasNotificationPermission() || prefs.getBoolean("asked_notif", false)) return;
+        prefs.edit().putBoolean("asked_notif", true).apply();
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+    }
+
+    private void showPermissions() {
+        final String[] items = {
+                "Доступ к файлам: " + (hasImagePermission() ? "разрешён" : "нет"),
+                "Уведомления: " + (hasNotificationPermission() ? "разрешены" : "нет"),
+                "Настройки приложения"
+        };
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Разрешения")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        if (hasImagePermission()) {
+                            Toast.makeText(this, "Доступ к файлам уже разрешён", Toast.LENGTH_SHORT).show();
+                        } else {
+                            requestPermissions(new String[]{imagePermission()}, REQ_STORAGE);
+                        }
+                    } else if (which == 1) {
+                        if (hasNotificationPermission()) {
+                            Toast.makeText(this, "Уведомления уже разрешены", Toast.LENGTH_SHORT).show();
+                        } else if (Build.VERSION.SDK_INT >= 33) {
+                            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+                        } else {
+                            openNotificationSettings();
+                        }
+                    } else {
+                        openAppDetails();
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void openNotificationSettings() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+        } catch (Exception e) {
+            openAppDetails();
+        }
+    }
+
+    private void openAppDetails() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) { }
+    }
+
+    private static class ImageItem {
+        final Uri uri;
+        final String name;
+        final long date;
+
+        ImageItem(Uri uri, String name, long date) {
+            this.uri = uri;
+            this.name = name;
+            this.date = date;
+        }
+    }
+
+    private void scanImagesThenShow() {
+        Toast.makeText(this, "Поиск изображений…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<ImageItem> found = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            collectMediaStoreImages(found, seen);
+            for (File dir : imageDirs()) collectImageFiles(dir, 0, found, seen);
+            Collections.sort(found, (a, b) -> Long.compare(b.date, a.date));
+            final List<ImageItem> result = found.size() > 80
+                    ? new ArrayList<>(found.subList(0, 80)) : found;
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) showImageList(result);
+            });
+        }, "wallpaper-scan").start();
+    }
+
+    private void collectMediaStoreImages(List<ImageItem> out, Set<String> seen) {
+        String[] projection = {
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.SIZE,
+                MediaStore.Images.Media.DATE_MODIFIED
+        };
+        try (Cursor c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection, null, null, MediaStore.Images.Media.DATE_MODIFIED + " DESC")) {
+            if (c == null) return;
+            int idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
+            int nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME);
+            int sizeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE);
+            int dateCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED);
+            while (c.moveToNext() && out.size() < 400) {
+                String name = c.getString(nameCol);
+                long size = c.getLong(sizeCol);
+                if (!seen.add(name + "|" + size)) continue;
+                Uri uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        c.getLong(idCol));
+                out.add(new ImageItem(uri, name != null ? name : "image",
+                        c.getLong(dateCol) * 1000L));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private List<File> imageDirs() {
+        List<File> dirs = new ArrayList<>();
+        File ext = Environment.getExternalStorageDirectory();
+        if (ext != null) {
+            for (String name : new String[]{"Pictures", "DCIM", "Download", "Movies", "Documents", "Images"}) {
+                File d = new File(ext, name);
+                if (d.isDirectory()) dirs.add(d);
+            }
+        }
+        File[] volumes = new File("/storage").listFiles();
+        if (volumes != null) {
+            for (File v : volumes) {
+                String name = v.getName();
+                if ("emulated".equals(name) || "self".equals(name)) continue;
+                if (v.isDirectory()) dirs.add(v);
+            }
+        }
+        return dirs;
+    }
+
+    private void collectImageFiles(File dir, int depth, List<ImageItem> out, Set<String> seen) {
+        if (depth > 3 || out.size() >= 400) return;
+        File[] files;
+        try {
+            files = dir.listFiles();
+        } catch (Exception e) {
+            return;
+        }
+        if (files == null) return;
+        for (File f : files) {
+            if (out.size() >= 400) return;
+            String name = f.getName();
+            if (name.startsWith(".")) continue;
+            if (f.isDirectory()) {
+                if (depth < 3 && !"Android".equals(name)) collectImageFiles(f, depth + 1, out, seen);
+            } else if (isImageFile(name)) {
+                Uri uri = Uri.fromFile(f);
+                if (seen.add(name + "|" + f.length())) {
+                    out.add(new ImageItem(uri, name, f.lastModified()));
+                }
+            }
+        }
+    }
+
+    private boolean isImageFile(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png")
+                || n.endsWith(".webp") || n.endsWith(".bmp");
+    }
+
+    private void showImageList(final List<ImageItem> images) {
+        if (images.isEmpty()) {
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Изображения не найдены")
+                    .setMessage("В памяти устройства не нашлось картинок. Проверьте доступ к файлам "
+                            + "или выберите изображение через системный выбор.")
+                    .setPositiveButton("Системный выбор", (d, w) -> pickWallpaper())
+                    .setNegativeButton("Закрыть", null)
+                    .show();
+            return;
+        }
+        SimpleDateFormat fmt = new SimpleDateFormat("dd.MM.yyyy HH:mm", new Locale("ru"));
+        String[] labels = new String[images.size()];
+        for (int i = 0; i < images.size(); i++) {
+            ImageItem item = images.get(i);
+            labels[i] = item.name + "  ·  " + fmt.format(new Date(item.date));
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Изображения на устройстве")
+                .setItems(labels, (d, which) -> applyWallpaper(images.get(which)))
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void applyWallpaper(ImageItem item) {
+        if (saveWallpaperFrom(item.uri)) {
+            loadWallpaper();
+            Toast.makeText(this, "Обои обновлены", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+        if (request == REQ_STORAGE) {
+            if (granted) {
+                scanImagesThenShow();
+            } else {
+                Toast.makeText(this, "Доступ к файлам не выдан, открою системный выбор",
+                        Toast.LENGTH_SHORT).show();
+                pickWallpaper();
+            }
+        } else if (request == REQ_NOTIFICATIONS) {
+            Toast.makeText(this, granted ? "Уведомления разрешены" : "Уведомления запрещены",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void pickWallpaper() {
@@ -710,6 +950,7 @@ public class HomeActivity extends Activity {
                 "Сортировка",
                 "Строк на экране",
                 "Обои",
+                "Разрешения и уведомления",
                 "Цветовая схема",
                 "Скрытые приложения",
                 "Сохранить пресет",
@@ -723,11 +964,12 @@ public class HomeActivity extends Activity {
                     if (which == 0) chooseSort();
                     else if (which == 1) chooseRows();
                     else if (which == 2) chooseWallpaper();
-                    else if (which == 3) chooseTheme();
-                    else if (which == 4) chooseHidden();
-                    else if (which == 5) savePreset();
-                    else if (which == 6) restorePreset();
-                    else if (which == 7) {
+                    else if (which == 3) showPermissions();
+                    else if (which == 4) chooseTheme();
+                    else if (which == 5) chooseHidden();
+                    else if (which == 6) savePreset();
+                    else if (which == 7) restorePreset();
+                    else if (which == 8) {
                         SharedPreferences.Editor ed = prefs.edit();
                         for (AppEntry e : allApps) ed.remove("c:" + e.key);
                         ed.apply();
