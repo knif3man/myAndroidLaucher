@@ -1,0 +1,778 @@
+package com.knif3man.pclauncher;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileWriter;
+
+import java.io.InputStream;
+import java.text.Collator;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+public class HomeActivity extends Activity {
+
+    private static final String PREF = "pc";
+    private final List<View> tiles = new ArrayList<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", new Locale("ru"));
+    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEE, d MMM", new Locale("ru"));
+
+    private TextView clock, date, status;
+    private ImageView netIcon;
+    private ImageView vpnIcon;
+    private SharedPreferences prefs;
+    private PackageManager pm;
+    private List<AppEntry> allApps = new ArrayList<>();
+    private List<AppEntry> shownApps = new ArrayList<>();
+    private String movingKey = null;
+
+    private static final String[][] THEMES = {
+            // имя, фон панели, текст, акцент
+            {"Breeze (KDE)", "#CC232629", "#EFF0F1", "#3DAEE9"},
+            {"Adwaita (GNOME)", "#CC303030", "#FFFFFF", "#3584E4"},
+            {"Papirus", "#CC2B2B2B", "#FFFFFF", "#4A90D9"},
+            {"Windows 11", "#CC1F1F1F", "#FFFFFF", "#0078D4"},
+            {"macOS", "#CC1E1E1E", "#F5F5F7", "#0A84FF"},
+            {"Nord", "#CC2E3440", "#ECEFF4", "#88C0D0"},
+            {"Dracula", "#CC282A36", "#F8F8F2", "#BD93F9"}
+    };
+
+    private static final java.util.Map<String, Integer> PAPIRUS = new java.util.HashMap<>();
+    static {
+        PAPIRUS.put("com.google.android.youtube.tv", R.drawable.papirus_youtube);
+        PAPIRUS.put("com.google.android.youtube.tvmusic", R.drawable.papirus_youtubemusic);
+        PAPIRUS.put("org.videolan.vlc", R.drawable.papirus_vlc);
+        PAPIRUS.put("org.jellyfin.androidtv", R.drawable.papirus_jellyfin);
+        PAPIRUS.put("com.limelight", R.drawable.papirus_moonlight);
+        PAPIRUS.put("com.yandex.browser.tv", R.drawable.papirus_yandexbrowser);
+        PAPIRUS.put("com.vk.tv", R.drawable.papirus_vk);
+        PAPIRUS.put("com.android.vending", R.drawable.papirus_googleplay);
+    }
+
+    private int themeIndex() {
+        String name = prefs.getString("theme", THEMES[0][0]);
+        for (int i = 0; i < THEMES.length; i++) if (THEMES[i][0].equals(name)) return i;
+        return 0;
+    }
+
+    private int themeBar() { return Color.parseColor(THEMES[themeIndex()][1]); }
+    private int themeText() { return Color.parseColor(THEMES[themeIndex()][2]); }
+    private int themeAccent() { return Color.parseColor(THEMES[themeIndex()][3]); }
+
+    private int withAlpha(int color, int alpha) {
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    private GradientDrawable round(int fill, int strokeWidth, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(14));
+        g.setColor(fill);
+        if (strokeWidth > 0) g.setStroke(strokeWidth, stroke);
+        return g;
+    }
+
+    private StateListDrawable focusBg() {
+        int accent = themeAccent();
+        StateListDrawable d = new StateListDrawable();
+        d.addState(new int[]{android.R.attr.state_focused}, round(withAlpha(accent, 0x44), dp(2), accent));
+        d.addState(new int[]{android.R.attr.state_pressed}, round(withAlpha(accent, 0x66), 0, accent));
+        d.addState(new int[]{}, round(Color.TRANSPARENT, 0, Color.TRANSPARENT));
+        return d;
+    }
+
+    private void applyTheme() {
+        View topbar = findViewById(R.id.topbar);
+        if (topbar != null) topbar.setBackgroundColor(themeBar());
+        View scrim = findViewById(R.id.scrim);
+        if (scrim != null) scrim.setBackgroundColor(withAlpha(themeBar(), 0x55));
+        if (clock != null) clock.setTextColor(themeText());
+        if (date != null) date.setTextColor(withAlpha(themeText(), 0xCC));
+        if (status != null) status.setTextColor(withAlpha(themeText(), 0xCC));
+        int tint = themeText();
+        if (netIcon != null) netIcon.setColorFilter(tint);
+        if (vpnIcon != null) { vpnIcon.setColorFilter(tint); vpnIcon.setBackground(focusBg()); }
+        View bell = findViewById(R.id.bell_icon);
+        if (bell != null) { ((ImageView) bell).setColorFilter(tint); bell.setBackground(focusBg()); }
+        View gear = findViewById(R.id.taskbar_settings);
+        if (gear != null) { ((ImageView) gear).setColorFilter(tint); gear.setBackground(focusBg()); }
+        if (netIcon != null) netIcon.setBackground(focusBg());
+    }
+
+    private void chooseTheme() {
+        final String[] names = new String[THEMES.length];
+        for (int i = 0; i < THEMES.length; i++) names[i] = THEMES[i][0];
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Цветовая схема")
+                .setSingleChoiceItems(names, themeIndex(), (d, which) -> {
+                    prefs.edit().putString("theme", names[which]).apply();
+                    d.dismiss();
+                    applyTheme();
+                    build();
+                    focusFirst();
+                })
+                .show();
+    }
+
+    private static class AppEntry {
+        String key, pkg, activity, label;
+        ResolveInfo ri;
+    }
+
+    private void scheduleTick() {
+        handler.postDelayed(() -> {
+            Date now = new Date();
+            clock.setText(timeFmt.format(now));
+            date.setText(dateFmt.format(now));
+            updateNetwork();
+            scheduleTick();
+        }, 15000);
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        setContentView(R.layout.home);
+
+        pm = getPackageManager();
+        prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+
+        ImageView wall = findViewById(R.id.wall);
+        BitmapFactory.Options opt = new BitmapFactory.Options();
+        opt.inSampleSize = 2;
+        try (InputStream in = getAssets().open("wall.jpg")) {
+            Bitmap bmp = BitmapFactory.decodeStream(in, null, opt);
+            if (bmp != null) wall.setImageBitmap(bmp);
+        } catch (Exception ignored) { }
+
+        clock = findViewById(R.id.clock);
+        date = findViewById(R.id.date);
+        status = findViewById(R.id.status);
+        netIcon = findViewById(R.id.net_icon);
+        vpnIcon = findViewById(R.id.vpn_icon);
+        findViewById(R.id.taskbar_settings).setOnClickListener(v -> showSettings());
+        findViewById(R.id.bell_icon).setOnClickListener(v -> openNotifications());
+        netIcon.setOnClickListener(v -> openNetworkSettings());
+        vpnIcon.setOnClickListener(v -> openVpnSettings());
+
+        Date now = new Date();
+        clock.setText(timeFmt.format(now));
+        date.setText(dateFmt.format(now));
+        scheduleTick();
+        applyTheme();
+        build();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        allApps.clear();
+        build();
+        updateNetwork();
+        focusFirst();
+    }
+
+    @Override public void onBackPressed() {
+        if (movingKey != null) { movingKey = null; build(); focusFirst(); return; }
+        // stay on the desktop, like a PC
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    // ---------------- data ----------------
+
+    private String sortMode() { return prefs.getString("sort", "usage"); }
+
+    private int cols() { return rows() == 1 ? 10 : 7; }
+    private int rows() { return prefs.getInt("rows", 3); }
+
+    private Set<String> hidden() {
+        return new HashSet<>(prefs.getStringSet("hidden", Collections.emptySet()));
+    }
+
+    private int usage(String key) { return prefs.getInt("c:" + key, 0); }
+
+    private List<String> manualOrder() {
+        String raw = prefs.getString("order", "");
+        List<String> out = new ArrayList<>();
+        if (!raw.isEmpty()) Collections.addAll(out, raw.split("\n"));
+        return out;
+    }
+
+    private void saveManualOrder(List<String> order) {
+        prefs.edit().putString("order", TextUtils.join("\n", order)).apply();
+    }
+
+    private void loadAllApps() {
+        Map<String, AppEntry> map = new java.util.LinkedHashMap<>();
+        for (String cat : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(cat);
+            for (ResolveInfo ri : pm.queryIntentActivities(i, 0)) {
+                if (ri.activityInfo == null) continue;
+                if (getPackageName().equals(ri.activityInfo.packageName)) continue;
+                AppEntry e = new AppEntry();
+                e.key = ri.activityInfo.packageName + "/" + ri.activityInfo.name;
+                e.pkg = ri.activityInfo.packageName;
+                e.activity = ri.activityInfo.name;
+                e.label = String.valueOf(ri.loadLabel(pm));
+                e.ri = ri;
+                if (!map.containsKey(e.pkg)) map.put(e.pkg, e);
+            }
+        }
+        allApps = new ArrayList<>(map.values());
+        final Collator col = Collator.getInstance(new Locale("ru"));
+        Collections.sort(allApps, (a, b) -> col.compare(a.label, b.label));
+    }
+
+    private List<AppEntry> computeShown() {
+        Set<String> hid = hidden();
+        List<AppEntry> list = new ArrayList<>();
+        for (AppEntry e : allApps) if (!hid.contains(e.key)) list.add(e);
+
+        String mode = sortMode();
+        final Collator col = Collator.getInstance(new Locale("ru"));
+        if ("manual".equals(mode)) {
+            final Map<String, Integer> pos = new HashMap<>();
+            List<String> order = manualOrder();
+            for (int i = 0; i < order.size(); i++) pos.put(order.get(i), i);
+            Collections.sort(list, (a, b) -> {
+                int pa = pos.containsKey(a.key) ? pos.get(a.key) : Integer.MAX_VALUE;
+                int pb = pos.containsKey(b.key) ? pos.get(b.key) : Integer.MAX_VALUE;
+                if (pa != pb) return Integer.compare(pa, pb);
+                return col.compare(a.label, b.label);
+            });
+        } else if ("usage".equals(mode)) {
+            Collections.sort(list, (a, b) -> {
+                int ua = usage(a.key), ub = usage(b.key);
+                if (ua != ub) return Integer.compare(ub, ua);
+                return col.compare(a.label, b.label);
+            });
+        } else {
+            Collections.sort(list, (a, b) -> col.compare(a.label, b.label));
+        }
+        return list;
+    }
+
+    private void seedManualOrder() {
+        if (prefs.contains("order")) return;
+        saveManualOrder(keys(computeShownUnfiltered()));
+    }
+
+    private List<AppEntry> computeShownUnfiltered() {
+        List<AppEntry> list = new ArrayList<>(allApps);
+        final Collator col = Collator.getInstance(new Locale("ru"));
+        Collections.sort(list, (a, b) -> col.compare(a.label, b.label));
+        return list;
+    }
+
+    private List<String> keys(List<AppEntry> list) {
+        List<String> k = new ArrayList<>();
+        for (AppEntry e : list) k.add(e.key);
+        return k;
+    }
+
+    // ---------------- UI ----------------
+
+    private void build() {
+        if (allApps.isEmpty()) loadAllApps();
+        seedManualOrder();
+        shownApps = computeShown();
+
+        LinearLayout grid = findViewById(R.id.grid);
+        grid.removeAllViews();
+        tiles.clear();
+
+        int cols = cols();
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int pad = dp(40) * 2;
+        int gap = dp(12);
+        int tileW = (w - pad - gap * (cols - 1)) / cols;
+        int rws = rows();
+        int iconDp = rws == 1 ? 64 : (rws == 2 ? 84 : 60);
+        int capacity = cols * rws;
+        boolean overflow = shownApps.size() > capacity;
+        int appCount = overflow ? capacity - 1 : shownApps.size();
+
+        if (shownApps.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Все приложения скрыты. Откройте Настройки.");
+            empty.setTextColor(Color.WHITE);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            grid.addView(empty);
+        }
+
+        LinearLayout row = null;
+        int slot = 0;
+        for (int i = 0; i < appCount; i++) {
+            if (slot % cols == 0) row = newRow(grid);
+            row.addView(makeTile(shownApps.get(i), tileW, iconDp), tileParams(tileW, slot % cols == 0 ? 0 : gap));
+            slot++;
+        }
+        if (overflow) {
+            if (slot % cols == 0) row = newRow(grid);
+            row.addView(makeMoreTile(tileW, iconDp, shownApps.size() - appCount), tileParams(tileW, slot % cols == 0 ? 0 : gap));
+        }
+        updateStatus();
+    }
+
+    private LinearLayout newRow(LinearLayout grid) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rp.bottomMargin = dp(16);
+        grid.addView(row, rp);
+        return row;
+    }
+
+    private View makeMoreTile(int w, int iconDp, int rest) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setFocusable(true);
+        t.setFocusableInTouchMode(true);
+        t.setClickable(true);
+        t.setBackground(focusBg());
+        t.setPadding(dp(8), dp(10), dp(8), dp(8));
+
+        ImageView dots = new ImageView(this);
+        dots.setImageResource(R.drawable.ic_more);
+        dots.setColorFilter(themeText());
+        dots.setLayoutParams(new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)));
+        t.addView(dots);
+
+        TextView tv = new TextView(this);
+        tv.setText("Ещё (" + rest + ")");
+        tv.setTextColor(themeText());
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setGravity(Gravity.CENTER);
+        tv.setShadowLayer(6f, 0f, 2f, 0xCC000000);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.topMargin = dp(6);
+        t.addView(tv, tp);
+
+        t.setOnClickListener(v -> showAllApps());
+        tiles.add(t);
+        return t;
+    }
+
+    private void showAllApps() {
+        final List<AppEntry> list = new ArrayList<>(shownApps);
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) labels[i] = list.get(i).label;
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Все приложения")
+                .setItems(labels, (d, which) -> launchApp(list.get(which)))
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void launchApp(AppEntry e) {
+        prefs.edit().putInt("c:" + e.key, usage(e.key) + 1).apply();
+        Intent launch = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setComponent(new ComponentName(e.pkg, e.activity))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(launch); } catch (Exception ignored) { }
+    }
+
+    private void updateStatus() {
+        if (movingKey != null) {
+            status.setText("Перемещение: стрелки — двигать, OK — готово");
+            status.setVisibility(View.VISIBLE);
+        } else {
+            status.setVisibility(View.GONE);
+        }
+    }
+
+    private void updateNetwork() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            boolean eth = false, wifi = false, vpn = false;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c == null) continue;
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) eth = true;
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifi = true;
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) vpn = true;
+            }
+            if (vpnIcon != null) {
+                vpnIcon.setAlpha(vpn ? 1f : 0.35f);
+                vpnIcon.setContentDescription(vpn ? "VPN включён" : "VPN выключен");
+            }
+            if (eth) {
+                netIcon.setImageResource(R.drawable.ic_eth);
+                netIcon.setAlpha(1f);
+                netIcon.setContentDescription("Проводная сеть");
+            } else if (wifi) {
+                netIcon.setImageResource(R.drawable.ic_wifi);
+                netIcon.setAlpha(1f);
+                netIcon.setContentDescription("Wi-Fi");
+            } else {
+                netIcon.setImageResource(R.drawable.ic_wifi);
+                netIcon.setAlpha(0.35f);
+                netIcon.setContentDescription("Нет сети");
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void openVpnSettings() {
+        try { startActivity(new Intent(android.provider.Settings.ACTION_VPN_SETTINGS)); return; }
+        catch (Exception ignored) { }
+        try { startActivity(new Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)); return; }
+        catch (Exception ignored) { }
+        try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Exception ignored) { }
+    }
+
+    private void openNetworkSettings() {
+        try { startActivity(new Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)); return; }
+        catch (Exception ignored) { }
+        try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Exception ignored) { }
+    }
+
+    private void openNotifications() {
+        try { startActivity(new Intent("android.settings.NOTIFICATION_SETTINGS")); return; }
+        catch (Exception ignored) { }
+        try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Exception ignored) { }
+    }
+
+    private void focusFirst() {
+        if (movingKey == null) {
+            if (!tiles.isEmpty()) tiles.get(0).requestFocus();
+        } else {
+            for (int i = 0; i < shownApps.size() && i < tiles.size(); i++) {
+                if (shownApps.get(i).key.equals(movingKey)) { tiles.get(i).requestFocus(); break; }
+            }
+        }
+    }
+
+    private LinearLayout.LayoutParams tileParams(int w, int leftMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = leftMargin;
+        return lp;
+    }
+
+    private View makeTile(final AppEntry e, int w, int iconDp) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setFocusable(true);
+        t.setFocusableInTouchMode(true);
+        t.setClickable(true);
+        t.setBackground(focusBg());
+        t.setPadding(dp(8), dp(10), dp(8), dp(8));
+        if (e.key.equals(movingKey)) t.setBackgroundColor(withAlpha(themeAccent(), 0x88));
+
+        ImageView iv = new ImageView(this);
+        int icon = dp(iconDp);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(icon, icon));
+        Integer pap = PAPIRUS.get(e.pkg);
+        Drawable d = pap != null ? getDrawable(pap) : e.ri.loadIcon(pm);
+        iv.setImageDrawable(d);
+        t.addView(iv);
+
+        TextView tv = new TextView(this);
+        tv.setText(e.label);
+        tv.setTextColor(themeText());
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, rows() == 1 ? 11 : 12);
+        tv.setGravity(Gravity.CENTER);
+        tv.setMaxLines(rows() == 1 ? 2 : 1);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tv.setShadowLayer(6f, 0f, 2f, 0xCC000000);
+        tv.setTypeface(Typeface.DEFAULT);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.topMargin = dp(6);
+        t.addView(tv, tp);
+
+        t.setOnClickListener(v -> {
+            if (movingKey != null) { movingKey = null; build(); focusFirst(); return; }
+            launchApp(e);
+        });
+        t.setOnLongClickListener(v -> {
+            if (movingKey != null) { movingKey = null; build(); focusFirst(); return true; }
+            showAppMenu(e);
+            return true;
+        });
+        tiles.add(t);
+        return t;
+    }
+
+    // ---------------- dialogs ----------------
+
+    private void showAppMenu(final AppEntry e) {
+        String[] items = {"Переместить", "Скрыть", "О приложении"};
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(e.label)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) enterMoveMode(e);
+                    else if (which == 1) hideApp(e);
+                    else openAppInfo(e);
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void openAppInfo(AppEntry e) {
+        try {
+            Intent ai = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + e.pkg));
+            ai.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(ai);
+        } catch (Exception ignored) { }
+    }
+
+    private void hideApp(AppEntry e) {
+        Set<String> h = hidden();
+        h.add(e.key);
+        prefs.edit().putStringSet("hidden", h).apply();
+        build();
+        focusFirst();
+    }
+
+    private void enterMoveMode(AppEntry e) {
+        // switch to manual, seeded with current display order
+        if (!"manual".equals(sortMode())) {
+            List<String> order = new ArrayList<>();
+            for (AppEntry a : shownApps) order.add(a.key);
+            for (AppEntry a : allApps) if (!order.contains(a.key)) order.add(a.key);
+            prefs.edit().putString("order", TextUtils.join("\n", order)).putString("sort", "manual").apply();
+        }
+        movingKey = e.key;
+        build();
+        focusFirst();
+    }
+
+    private void showSettings() {
+        final String[] items = {
+                "Сортировка",
+                "Строк на экране",
+                "Цветовая схема",
+                "Скрытые приложения",
+                "Сохранить пресет",
+                "Восстановить пресет",
+                "Сбросить статистику",
+                "Системные настройки"
+        };
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Настройки лаунчера")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) chooseSort();
+                    else if (which == 1) chooseRows();
+                    else if (which == 2) chooseTheme();
+                    else if (which == 3) chooseHidden();
+                    else if (which == 4) savePreset();
+                    else if (which == 5) restorePreset();
+                    else if (which == 6) {
+                        SharedPreferences.Editor ed = prefs.edit();
+                        for (AppEntry e : allApps) ed.remove("c:" + e.key);
+                        ed.apply();
+                        build();
+                    } else {
+                        try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
+                        catch (Exception ignored) { }
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void savePreset() {
+        prefs.edit()
+                .putString("preset.order", prefs.getString("order", ""))
+                .putStringSet("preset.hidden", hidden())
+                .putInt("preset.rows", rows())
+                .putString("preset.sort", sortMode())
+                .putString("preset.theme", prefs.getString("theme", THEMES[0][0]))
+                .putLong("preset.saved", System.currentTimeMillis())
+                .apply();
+        writePresetFile();
+        Toast.makeText(this, "Базовый пресет сохранён", Toast.LENGTH_SHORT).show();
+    }
+
+    private void restorePreset() {
+        if (!prefs.contains("preset.saved")) {
+            Toast.makeText(this, "Пресет ещё не сохранён", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        prefs.edit()
+                .putString("order", prefs.getString("preset.order", ""))
+                .putStringSet("hidden", prefs.getStringSet("preset.hidden", Collections.emptySet()))
+                .putInt("rows", prefs.getInt("preset.rows", 3))
+                .putString("sort", prefs.getString("preset.sort", "manual"))
+                .putString("theme", prefs.getString("preset.theme", THEMES[0][0]))
+                .apply();
+        applyTheme();
+        build();
+        focusFirst();
+        Toast.makeText(this, "Базовый пресет восстановлен", Toast.LENGTH_SHORT).show();
+    }
+
+    private void writePresetFile() {
+        try {
+            File dir = getExternalFilesDir(null);
+            if (dir == null) return;
+            File f = new File(dir, "preset.txt");
+            StringBuilder sb = new StringBuilder();
+            sb.append("saved=").append(System.currentTimeMillis()).append('\n');
+            sb.append("sort=").append(sortMode()).append('\n');
+            sb.append("rows=").append(rows()).append('\n');
+            sb.append("theme=").append(prefs.getString("theme", THEMES[0][0])).append('\n');
+            for (String k : manualOrder()) sb.append("order=").append(k).append('\n');
+            for (String k : hidden()) sb.append("hidden=").append(k).append('\n');
+            FileWriter w = new FileWriter(f, false);
+            w.write(sb.toString());
+            w.close();
+        } catch (Exception ignored) { }
+    }
+
+    private void chooseSort() {
+        final String[] labels = {"По использованию", "Вручную", "По алфавиту"};
+        final String[] keys = {"usage", "manual", "alpha"};
+        int checked = 0;
+        for (int i = 0; i < keys.length; i++) if (keys[i].equals(sortMode())) checked = i;
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Сортировка")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    if ("manual".equals(keys[which])) {
+                        List<String> order = new ArrayList<>(keys(shownApps));
+                        for (AppEntry e : allApps) if (!order.contains(e.key)) order.add(e.key);
+                        prefs.edit().putString("order", TextUtils.join("\n", order)).apply();
+                    }
+                    prefs.edit().putString("sort", keys[which]).apply();
+                    d.dismiss();
+                    build();
+                    focusFirst();
+                })
+                .show();
+    }
+
+    private void chooseRows() {
+        final String[] labels = {"1 строка", "2 строки", "3 строки"};
+        int checked = rows() - 1;
+        if (checked < 0 || checked > 2) checked = 2;
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Строк на экране")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    prefs.edit().putInt("rows", which + 1).apply();
+                    d.dismiss();
+                    build();
+                    focusFirst();
+                })
+                .show();
+    }
+
+    private void chooseHidden() {
+        final List<AppEntry> list = new ArrayList<>(allApps);
+        final Collator col = Collator.getInstance(new Locale("ru"));
+        Collections.sort(list, (a, b) -> col.compare(a.label, b.label));
+        final String[] labels = new String[list.size()];
+        final boolean[] checked = new boolean[list.size()];
+        final Set<String> hid = hidden();
+        for (int i = 0; i < list.size(); i++) {
+            labels[i] = list.get(i).label;
+            checked[i] = hid.contains(list.get(i).key);
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Скрыть приложения")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
+                    if (isChecked) hid.add(list.get(which).key);
+                    else hid.remove(list.get(which).key);
+                })
+                .setPositiveButton("Готово", (d, w) -> {
+                    prefs.edit().putStringSet("hidden", hid).apply();
+                    build();
+                    focusFirst();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    // ---------------- move mode ----------------
+
+    @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (movingKey != null) {
+            int pos = indexOfShown(movingKey);
+            if (pos < 0) { movingKey = null; return true; }
+            int cols = cols();
+            int target = -1;
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_DPAD_LEFT: target = pos - 1; break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: target = pos + 1; break;
+                case KeyEvent.KEYCODE_DPAD_UP: target = pos - cols; break;
+                case KeyEvent.KEYCODE_DPAD_DOWN: target = pos + cols; break;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER: movingKey = null; build(); focusFirst(); return true;
+                case KeyEvent.KEYCODE_BACK: movingKey = null; build(); focusFirst(); return true;
+                default: return super.onKeyDown(keyCode, event);
+            }
+            if (target >= 0 && target < shownApps.size() && pos < shownApps.size()) {
+                swapInManualOrder(shownApps.get(pos).key, shownApps.get(target).key);
+                build();
+                focusFirst();
+            }
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    private int indexOfShown(String key) {
+        for (int i = 0; i < shownApps.size(); i++) if (shownApps.get(i).key.equals(key)) return i;
+        return -1;
+    }
+
+    private void swapInManualOrder(String a, String b) {
+        List<String> order = manualOrder();
+        int ia = order.indexOf(a), ib = order.indexOf(b);
+        if (ia < 0) { order.add(a); ia = order.size() - 1; }
+        if (ib < 0) { order.add(b); ib = order.size() - 1; }
+        Collections.swap(order, ia, ib);
+        saveManualOrder(order);
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

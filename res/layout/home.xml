@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/wall" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:contentDescription="@null"/>
+    <View android:id="@+id/scrim" android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingLeft="40dp" android:paddingRight="40dp" android:paddingTop="80dp" android:paddingBottom="24dp"
+        android:scrollbars="none" android:clipToPadding="false">
+        <LinearLayout android:id="@+id/grid" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical"/>
+    </ScrollView>
+    <LinearLayout android:id="@+id/topbar" android:layout_width="match_parent" android:layout_height="56dp" android:layout_gravity="top"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingLeft="24dp" android:paddingRight="24dp" android:background="#66000000">
+        <ImageView android:id="@+id/net_icon" android:layout_width="36dp" android:layout_height="36dp"
+            android:padding="6dp" android:src="@drawable/ic_wifi"
+            android:focusable="true" android:clickable="true" android:contentDescription="Сеть"/>
+        <ImageView android:id="@+id/vpn_icon" android:layout_width="36dp" android:layout_height="36dp"
+            android:layout_marginLeft="6dp" android:padding="6dp" android:src="@drawable/ic_vpn"
+            android:focusable="true" android:clickable="true" android:contentDescription="VPN"/>
+        <ImageView android:id="@+id/bell_icon" android:layout_width="36dp" android:layout_height="36dp"
+            android:layout_marginLeft="6dp" android:padding="6dp" android:src="@drawable/ic_bell"
+            android:focusable="true" android:clickable="true" android:contentDescription="Уведомления"/>
+        <ImageView android:id="@+id/taskbar_settings" android:layout_width="36dp"
+            android:layout_height="36dp" android:layout_marginLeft="6dp" android:padding="6dp"
+            android:src="@drawable/ic_settings" android:focusable="true" android:clickable="true"
+            android:contentDescription="Настройки"/>
+        <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginLeft="18dp" android:textSize="15sp" android:textColor="#CCFFFFFF"
+            android:visibility="gone"/>
+        <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+        <TextView android:id="@+id/clock" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textSize="20sp" android:textColor="#FFFFFFFF"/>
+        <TextView android:id="@+id/date" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginLeft="14dp" android:textSize="17sp" android:textColor="#CCFFFFFF"/>
+    </LinearLayout>
+</FrameLayout>

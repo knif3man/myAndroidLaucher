@@ -1,0 +1,16 @@
+# Артефакты сборки (пересоздаются через ./build.sh)
+out/
+gen/
+dex/
+res.zip
+base.apk
+unsigned.apk
+*.apk
+*.apk.idsig
+
+# Локальные/служебные каталоги
+myAndroidLaucher/
+.gradle/
+.idea/
+*.iml
+.DS_Store
