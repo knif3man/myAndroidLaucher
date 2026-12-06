@@ -133,7 +133,7 @@ adb install -r pclauncher.apk
 
 ## Технические детали
 
-- Пакет: `com.knif3man.pclauncher`, версия `1.1` (`versionCode 2`).
+- Пакет: `com.knif3man.pclauncher`, версия `0.0.1a` (`versionCode 3`).
 - UI строится программно поверх `res/layout/home.xml`: плитки — `LinearLayout` с фокусным фоном `StateListDrawable`, чтобы корректно работать с D-pad.
 - Настройки хранятся в `SharedPreferences` (`pc`): тема, строки, сортировка, ручной порядок, скрытые приложения, счётчики запусков и пресет.
 - Выбранные обои копируются во внутреннее хранилище приложения (`files/wall_custom.jpg`) и декодируются с `inSampleSize` под разрешение экрана, чтобы не занимать лишнюю память; сброс просто удаляет файл и возвращает `assets/wall.jpg`.
