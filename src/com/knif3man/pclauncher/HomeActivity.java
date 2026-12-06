@@ -27,6 +27,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -337,7 +338,8 @@ public class HomeActivity extends Activity {
     private void showPermissions() {
         final String[] items = {
                 "Доступ к файлам: " + (hasImagePermission() ? "разрешён" : "нет"),
-                "Уведомления: " + (hasNotificationPermission() ? "разрешены" : "нет"),
+                "Показ уведомлений: " + (hasNotificationPermission() ? "разрешён" : "нет"),
+                "Доступ к уведомлениям: " + (hasNotificationAccess() ? "разрешён" : "нет"),
                 "Настройки приложения"
         };
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -356,6 +358,12 @@ public class HomeActivity extends Activity {
                             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
                         } else {
                             openNotificationSettings();
+                        }
+                    } else if (which == 2) {
+                        if (hasNotificationAccess()) {
+                            Toast.makeText(this, "Доступ к уведомлениям уже разрешён", Toast.LENGTH_SHORT).show();
+                        } else {
+                            openNotificationAccessSettings();
                         }
                     } else {
                         openAppDetails();
@@ -504,17 +512,85 @@ public class HomeActivity extends Activity {
         }
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Изображения на устройстве")
-                .setItems(labels, (d, which) -> applyWallpaper(images.get(which)))
+                .setItems(labels, (d, which) -> previewImage(images.get(which).uri, images.get(which).name))
                 .setNegativeButton("Отмена", null)
                 .show();
     }
 
-    private void applyWallpaper(ImageItem item) {
-        if (saveWallpaperFrom(item.uri)) {
-            loadWallpaper();
-            Toast.makeText(this, "Обои обновлены", Toast.LENGTH_SHORT).show();
-        } else {
-            Toast.makeText(this, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show();
+    private void previewImage(final Uri uri, final String name) {
+        Toast.makeText(this, "Загрузка изображения…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final Bitmap bmp = decodeUri(uri);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (bmp == null) {
+                    Toast.makeText(this, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                showPreviewDialog(bmp, name, () -> {
+                    if (saveWallpaperFrom(uri)) {
+                        loadWallpaper();
+                        Toast.makeText(this, "Обои обновлены", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            });
+        }, "wallpaper-preview").start();
+    }
+
+    private void showPreviewDialog(Bitmap bmp, String name, Runnable apply) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(4));
+
+        ImageView image = new ImageView(this);
+        int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.48f);
+        image.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, maxHeight));
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setImageBitmap(bmp);
+        box.addView(image);
+
+        TextView caption = new TextView(this);
+        caption.setText(name);
+        caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        caption.setPadding(0, dp(8), 0, dp(8));
+        caption.setTextColor(Color.WHITE);
+        box.addView(caption);
+
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Предпросмотр обоев")
+                .setView(box)
+                .setPositiveButton("Применить", (d, w) -> apply.run())
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private Bitmap decodeUri(Uri uri) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) return null;
+                BitmapFactory.decodeStream(in, null, bounds);
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+            int reqW = getResources().getDisplayMetrics().widthPixels;
+            int reqH = getResources().getDisplayMetrics().heightPixels;
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= reqW
+                    && bounds.outHeight / (sample * 2) >= reqH) sample *= 2;
+
+            BitmapFactory.Options opt = new BitmapFactory.Options();
+            opt.inSampleSize = sample;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) return null;
+                return BitmapFactory.decodeStream(in, null, opt);
+            }
+        } catch (OutOfMemoryError | Exception e) {
+            return null;
         }
     }
 
@@ -572,12 +648,13 @@ public class HomeActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != REQ_PICK_WALL || result != RESULT_OK || data == null || data.getData() == null) return;
-        if (saveWallpaperFrom(data.getData())) {
-            loadWallpaper();
-            Toast.makeText(this, "Обои обновлены", Toast.LENGTH_SHORT).show();
-        } else {
-            Toast.makeText(this, "Не удалось загрузить изображение", Toast.LENGTH_SHORT).show();
-        }
+        Uri uri = data.getData();
+        String name = "Выбранное изображение";
+        try {
+            String last = uri.getLastPathSegment();
+            if (last != null) name = last.substring(last.lastIndexOf('/') + 1);
+        } catch (Exception ignored) { }
+        previewImage(uri, name);
     }
 
     // ---------------- data ----------------
@@ -833,9 +910,55 @@ public class HomeActivity extends Activity {
     }
 
     private void openNotifications() {
-        try { startActivity(new Intent("android.settings.NOTIFICATION_SETTINGS")); return; }
-        catch (Exception ignored) { }
-        try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Exception ignored) { }
+        if (!hasNotificationAccess()) {
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Доступ к уведомлениям")
+                    .setMessage("Чтобы показывать уведомления приложений, разрешите лаунчеру "
+                            + "доступ к уведомлениям в системных настройках.")
+                    .setPositiveButton("Открыть настройки", (d, w) -> openNotificationAccessSettings())
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return;
+        }
+        final List<NotifService.Item> items = NotifService.snapshot();
+        if (items.isEmpty()) {
+            Toast.makeText(this, "Нет уведомлений", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        SimpleDateFormat fmt = new SimpleDateFormat("HH:mm", new Locale("ru"));
+        String[] labels = new String[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            NotifService.Item item = items.get(i);
+            StringBuilder sb = new StringBuilder();
+            sb.append(item.app).append(" · ").append(fmt.format(new Date(item.time)));
+            if (!TextUtils.isEmpty(item.title)) sb.append('\n').append(item.title);
+            if (!TextUtils.isEmpty(item.text)) sb.append(" — ").append(item.text);
+            labels[i] = sb.toString();
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Уведомления (" + items.size() + ")")
+                .setItems(labels, (d, which) -> NotifService.open(this, items.get(which)))
+                .setNeutralButton("Настройки", (d, w) -> openNotificationAccessSettings())
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private boolean hasNotificationAccess() {
+        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        if (flat == null) return false;
+        for (String s : flat.split(":")) {
+            ComponentName cn = ComponentName.unflattenFromString(s);
+            if (cn != null && getPackageName().equals(cn.getPackageName())) return true;
+        }
+        return false;
+    }
+
+    private void openNotificationAccessSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        } catch (Exception e) {
+            openAppDetails();
+        }
     }
 
     private void focusFirst() {
