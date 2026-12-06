@@ -95,17 +95,34 @@ adb install -r pclauncher.apk
 
 Пресет дополнительно пишется в `preset.txt` в каталоге `getExternalFilesDir(null)` приложения (`Android/data/com.knif3man.pclauncher/files/`).
 
-## Иконки и лицензии
+## Иконки, обои и лицензии
 
-Иконки приложений `res/drawable-*/papirus_*.png` (YouTube, YouTube Music, VLC, Jellyfin, Moonlight, Яндекс.Браузер, VK, Google Play) взяты из темы **[Papirus Icon Theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme)** и распространяются по лицензии **GNU GPL v3.0**. Полный текст лицензии — в [`licenses/Papirus-GPL-3.0.txt`](licenses/Papirus-GPL-3.0.txt).
+### Papirus Icon Theme (GPL-3.0)
+
+Иконки приложений `res/drawable-*/papirus_*.png` (YouTube, YouTube Music, VLC, Jellyfin, Moonlight, Яндекс.Браузер, VK, Google Play) и служебные иконки верхней панели (`ic_bell`, `ic_eth`, `ic_more`, `ic_settings`, `ic_vpn`, `ic_wifi`) — производные от темы **[Papirus Icon Theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme)**, распространяемой по **GNU GPL v3.0**. Служебные иконки соответствуют символическим иконкам Papirus: `notifications-symbolic`, `network-wired-symbolic`, `view-more-symbolic`, `preferences-system-symbolic`, `network-vpn-symbolic`, `network-wireless-symbolic`.
 
 - Авторы темы: [Papirus Development Team](https://github.com/PapirusDevelopmentTeam).
 - Исходники иконок (SVG): https://github.com/PapirusDevelopmentTeam/papirus-icon-theme
-- GPLv3 не требует размещать подпись автора в интерфейсе приложения, но требует передавать получателям текст лицензии и обеспечивать доступ к исходникам — ссылки выше и файл лицензии это закрывают.
+- Иконки изменены: отрисованы в растр под плотности экрана (`drawable-xhdpi`, `drawable-xxhdpi`) и перекрашиваются в коде через `setColorFilter`; исходный вариант — SVG в репозитории Papirus.
+- Полный текст лицензии — в [`licenses/Papirus-GPL-3.0.txt`](licenses/Papirus-GPL-3.0.txt). GPLv3 не требует подписи автора в интерфейсе, но требует передавать текст лицензии и обеспечивать доступ к исходникам — ссылки и файл выше это закрывают.
 - Логотипы в иконках принадлежат соответствующим правообладателям (Google, VK, VideoLAN, Jellyfin и др.) и используются только для обозначения самих приложений; тема Papirus не имеет одобрения от владельцев товарных знаков.
-- Остальные иконки (`ic_wifi`, `ic_eth`, `ic_vpn`, `ic_bell`, `ic_settings`, `ic_more`) — служебная графика лаунчера.
 
 Если проект планируется распространять под собственной (не GPL) лицензией, набор Papirus стоит заменить на иконки с разрешительной лицензией (CC0, Apache-2.0) или на системные иконки приложений, которые лаунчер уже умеет загружать через `PackageManager`.
+
+### Обои
+
+`assets/wall.jpg` — иллюстрация «астронавт с светящейся медузой» (3840×2160), которая встречается на сайтах обоев (Reddit r/wallpaper, AlphaCoders, Pinterest) без указания автора. **Источник и лицензия не установлены**, поэтому файл годится только для локального использования: перед публикацией APK или репозитория замените его на изображение с известной лицензией (CC0, Unsplash/Pexels) либо на собственное.
+
+### Названия и товарные знаки
+
+Названия тем в настройках («Breeze (KDE)», «Adwaita (GNOME)», «Papirus», «Windows 11», «macOS», «Nord», «Dracula») обозначают только цветовые схемы и не подразумевают связи с Microsoft, Apple, KDE, GNOME или авторами этих тем. Сами палитры — наборы значений цвета, они не являются объектами авторского права. Название «PC Launcher» описательное; в магазинах есть приложения с похожими названиями, так что перед публикацией стоит проверить его уникальность.
+
+### Прочее
+
+- Сторонних библиотек нет: код использует только Android SDK (`android.*`), поэтому других лицензий на зависимости нет.
+- `debug.keystore` сгенерирован локально для этого проекта, не является чужим сертификатом.
+- Лицензия на собственный код репозитория не указана; перед публикацией стоит добавить `LICENSE` (например, MIT/Apache-2.0, если не планируется GPL-совместимость с иконками).
+- Для Google Play: `android:debuggable="true"` в манифесте недопустим, `QUERY_ALL_PACKAGES` требует обоснования (лаунчеры — разрешённая категория), а `targetSdkVersion 34` ниже актуальных требований магазина — перед публикацией нужен свежий `targetSdk` и release-подпись.
 
 ## Технические детали
 
