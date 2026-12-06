@@ -34,6 +34,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -412,7 +413,7 @@ public class HomeActivity extends Activity {
             final List<ImageItem> result = found.size() > 80
                     ? new ArrayList<>(found.subList(0, 80)) : found;
             runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed()) showImageList(result);
+                if (!isFinishing() && !isDestroyed()) showWallpaperChooser(result);
             });
         }, "wallpaper-scan").start();
     }
@@ -493,78 +494,166 @@ public class HomeActivity extends Activity {
                 || n.endsWith(".webp") || n.endsWith(".bmp");
     }
 
-    private void showImageList(final List<ImageItem> images) {
+    private void showWallpaperChooser(final List<ImageItem> images) {
         if (images.isEmpty()) {
             new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                     .setTitle("Изображения не найдены")
                     .setMessage("В памяти устройства не нашлось картинок. Проверьте доступ к файлам "
                             + "или выберите изображение через системный выбор.")
                     .setPositiveButton("Системный выбор", (d, w) -> pickWallpaper())
+                    .setNeutralButton("Назад", (d, w) -> chooseWallpaper())
                     .setNegativeButton("Закрыть", null)
                     .show();
             return;
         }
-        SimpleDateFormat fmt = new SimpleDateFormat("dd.MM.yyyy HH:mm", new Locale("ru"));
-        String[] labels = new String[images.size()];
+
+        final int screenW = getResources().getDisplayMetrics().widthPixels;
+        final int screenH = getResources().getDisplayMetrics().heightPixels;
+        final SimpleDateFormat fmt = new SimpleDateFormat("dd.MM.yyyy HH:mm", new Locale("ru"));
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(8), dp(20), dp(8));
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(screenH * 0.58f)));
+
+        ScrollView scroll = new ScrollView(this);
+        content.addView(scroll, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.38f));
+
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(dp(16), 0, 0, 0);
+        content.addView(right, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.62f));
+
+        final ImageView preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackgroundColor(0xFF101010);
+        right.addView(preview, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final TextView caption = new TextView(this);
+        caption.setTextColor(Color.WHITE);
+        caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        caption.setSingleLine(true);
+        caption.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        caption.setPadding(0, dp(8), 0, 0);
+        right.addView(caption, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.END);
+        buttons.setPadding(0, dp(10), 0, 0);
+        Button apply = new Button(this);
+        apply.setText("Применить");
+        Button back = new Button(this);
+        back.setText("Назад");
+        Button cancel = new Button(this);
+        cancel.setText("Отмена");
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bp.leftMargin = dp(8);
+        buttons.addView(apply, bp);
+        buttons.addView(back, bp);
+        buttons.addView(cancel, bp);
+        root.addView(buttons, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        final ImageItem[] selected = new ImageItem[1];
+        final String[] pending = {null};
+        final boolean[] goBack = {false};
+
+        TextView firstRow = null;
         for (int i = 0; i < images.size(); i++) {
-            ImageItem item = images.get(i);
-            labels[i] = item.name + "  ·  " + fmt.format(new Date(item.date));
+            final ImageItem item = images.get(i);
+            TextView row = new TextView(this);
+            row.setText(item.name + "\n" + fmt.format(new Date(item.date)));
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            row.setTextColor(themeText());
+            row.setMaxLines(2);
+            row.setEllipsize(TextUtils.TruncateAt.END);
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setFocusable(true);
+            row.setFocusableInTouchMode(true);
+            row.setClickable(true);
+            row.setBackground(focusBg());
+            row.setOnFocusChangeListener((v, hasFocus) -> {
+                if (hasFocus) {
+                    selected[0] = item;
+                    loadChooserPreview(holder[0], preview, caption, item, pending);
+                }
+            });
+            row.setOnClickListener(v -> {
+                selected[0] = item;
+                loadChooserPreview(holder[0], preview, caption, item, pending);
+            });
+            list.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (i == 0) firstRow = row;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Изображения на устройстве")
-                .setItems(labels, (d, which) -> previewImage(images.get(which).uri, images.get(which).name))
-                .setNegativeButton("Отмена", null)
-                .show();
+
+        holder[0] = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Обои")
+                .setView(root)
+                .create();
+
+        apply.setOnClickListener(v -> {
+            if (selected[0] == null) return;
+            if (saveWallpaperFrom(selected[0].uri)) {
+                loadWallpaper();
+                Toast.makeText(this, "Обои обновлены", Toast.LENGTH_SHORT).show();
+                holder[0].dismiss();
+            } else {
+                Toast.makeText(this, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show();
+            }
+        });
+        back.setOnClickListener(v -> {
+            goBack[0] = true;
+            holder[0].dismiss();
+        });
+        cancel.setOnClickListener(v -> holder[0].dismiss());
+        holder[0].setOnDismissListener(d -> {
+            if (goBack[0]) chooseWallpaper();
+        });
+
+        holder[0].show();
+        if (holder[0].getWindow() != null) {
+            holder[0].getWindow().setLayout(Math.round(screenW * 0.92f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        selected[0] = images.get(0);
+        loadChooserPreview(holder[0], preview, caption, images.get(0), pending);
+        if (firstRow != null) {
+            final TextView focusRow = firstRow;
+            focusRow.post(focusRow::requestFocus);
+        }
     }
 
-    private void previewImage(final Uri uri, final String name) {
-        Toast.makeText(this, "Загрузка изображения…", Toast.LENGTH_SHORT).show();
+    private void loadChooserPreview(AlertDialog dialog, ImageView preview, TextView caption,
+                                    ImageItem item, String[] pending) {
+        if (dialog == null) return;
+        caption.setText(item.name);
+        final String uriKey = item.uri.toString();
+        pending[0] = uriKey;
         new Thread(() -> {
-            final Bitmap bmp = decodeUri(uri);
+            final Bitmap bmp = decodeUri(item.uri);
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (bmp == null) {
-                    Toast.makeText(this, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show();
-                    return;
+                if (dialog.isShowing() && uriKey.equals(pending[0]) && bmp != null) {
+                    preview.setImageBitmap(bmp);
                 }
-                showPreviewDialog(bmp, name, () -> {
-                    if (saveWallpaperFrom(uri)) {
-                        loadWallpaper();
-                        Toast.makeText(this, "Обои обновлены", Toast.LENGTH_SHORT).show();
-                    } else {
-                        Toast.makeText(this, "Не удалось открыть изображение", Toast.LENGTH_SHORT).show();
-                    }
-                });
             });
         }, "wallpaper-preview").start();
-    }
-
-    private void showPreviewDialog(Bitmap bmp, String name, Runnable apply) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(12), dp(16), dp(4));
-
-        ImageView image = new ImageView(this);
-        int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.48f);
-        image.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, maxHeight));
-        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        image.setImageBitmap(bmp);
-        box.addView(image);
-
-        TextView caption = new TextView(this);
-        caption.setText(name);
-        caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        caption.setPadding(0, dp(8), 0, dp(8));
-        caption.setTextColor(Color.WHITE);
-        box.addView(caption);
-
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Предпросмотр обоев")
-                .setView(box)
-                .setPositiveButton("Применить", (d, w) -> apply.run())
-                .setNegativeButton("Отмена", null)
-                .show();
     }
 
     private Bitmap decodeUri(Uri uri) {
@@ -654,7 +743,8 @@ public class HomeActivity extends Activity {
             String last = uri.getLastPathSegment();
             if (last != null) name = last.substring(last.lastIndexOf('/') + 1);
         } catch (Exception ignored) { }
-        previewImage(uri, name);
+        ImageItem item = new ImageItem(uri, name, System.currentTimeMillis());
+        showWallpaperChooser(Collections.singletonList(item));
     }
 
     // ---------------- data ----------------

@@ -8,16 +8,21 @@ Usage:
     pip install pillow numpy
     python3 tools/gen_wall.py
 """
+import argparse
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "assets" / "wall.jpg"
+parser = argparse.ArgumentParser(description="Generate the launcher wallpaper.")
+parser.add_argument("--seed", type=int, default=20261206, help="random seed")
+parser.add_argument("--out", default=str(ROOT / "assets" / "wall.jpg"), help="output JPEG path")
+args = parser.parse_args()
+OUT = Path(args.out)
 
 W, H = 3840, 2160
-rng = np.random.default_rng(20261206)
+rng = np.random.default_rng(args.seed)
 xs = np.linspace(0.0, 1.0, W, dtype=np.float32)
 ys = np.linspace(0.0, 1.0, H, dtype=np.float32)
 X, Y = np.meshgrid(xs, ys)
