@@ -28,14 +28,37 @@ public class NotifService extends NotificationListenerService {
         public String text;
         public long time;
         public PendingIntent intent;
+        public boolean read;
     }
 
     private static final List<Item> ITEMS = new ArrayList<>();
     private static final int MAX = 40;
 
+    private static NotifService instance;
+    private static Context appContext;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        instance = this;
+        appContext = getApplicationContext();
+    }
+
+    @Override public void onDestroy() {
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
     public static List<Item> snapshot() {
         synchronized (ITEMS) {
             return new ArrayList<>(ITEMS);
+        }
+    }
+
+    public static int unreadCount() {
+        synchronized (ITEMS) {
+            int n = 0;
+            for (Item item : ITEMS) if (!item.read) n++;
+            return n;
         }
     }
 
@@ -52,6 +75,36 @@ public class NotifService extends NotificationListenerService {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 context.startActivity(launch);
             }
+        } catch (Exception ignored) { }
+    }
+
+    /**
+     * Marks a notification as read and tries to dismiss it from the system shade.
+     * Dismissing is only possible while the listener service is connected.
+     */
+    public static void markRead(String key) {
+        boolean changed = false;
+        synchronized (ITEMS) {
+            for (Item item : ITEMS) {
+                if (item.key.equals(key) && !item.read) {
+                    item.read = true;
+                    changed = true;
+                }
+            }
+        }
+        NotifService service = instance;
+        if (service != null) {
+            try {
+                service.cancelNotification(key);
+            } catch (Exception ignored) { }
+        }
+        if (changed) broadcastChanged();
+    }
+
+    private static void broadcastChanged() {
+        if (appContext == null) return;
+        try {
+            appContext.sendBroadcast(new Intent(ACTION_CHANGED).setPackage(appContext.getPackageName()));
         } catch (Exception ignored) { }
     }
 
@@ -82,7 +135,7 @@ public class NotifService extends NotificationListenerService {
             ITEMS.add(0, item);
             while (ITEMS.size() > MAX) ITEMS.remove(ITEMS.size() - 1);
         }
-        notifyChanged();
+        broadcastChanged();
     }
 
     @Override
@@ -93,13 +146,7 @@ public class NotifService extends NotificationListenerService {
                 if (sbn.getKey().equals(ITEMS.get(i).key)) ITEMS.remove(i);
             }
         }
-        notifyChanged();
-    }
-
-    private void notifyChanged() {
-        try {
-            sendBroadcast(new Intent(ACTION_CHANGED).setPackage(getPackageName()));
-        } catch (Exception ignored) { }
+        broadcastChanged();
     }
 
     private String appLabel(String pkg) {

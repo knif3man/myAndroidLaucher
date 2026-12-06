@@ -1019,7 +1019,7 @@ public class HomeActivity extends Activity {
 
     void updateNotificationBadge() {
         if (bellBadge == null) return;
-        int count = hasNotificationAccess() ? NotifService.snapshot().size() : 0;
+        int count = hasNotificationAccess() ? NotifService.unreadCount() : 0;
         View bell = findViewById(R.id.bell_icon);
         if (bell != null) {
             bell.setContentDescription(count > 0 ? "Уведомления: " + count : "Уведомления");
@@ -1053,6 +1053,7 @@ public class HomeActivity extends Activity {
         for (int i = 0; i < items.size(); i++) {
             NotifService.Item item = items.get(i);
             StringBuilder sb = new StringBuilder();
+            sb.append(item.read ? "✓ " : "● ");
             sb.append(item.app).append(" · ").append(fmt.format(new Date(item.time)));
             if (!TextUtils.isEmpty(item.title)) sb.append('\n').append(item.title);
             if (!TextUtils.isEmpty(item.text)) sb.append(" — ").append(item.text);
@@ -1060,7 +1061,12 @@ public class HomeActivity extends Activity {
         }
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Уведомления (" + items.size() + ")")
-                .setItems(labels, (d, which) -> NotifService.open(this, items.get(which)))
+                .setItems(labels, (d, which) -> {
+                    NotifService.Item item = items.get(which);
+                    NotifService.open(this, item);
+                    NotifService.markRead(item.key);
+                    updateNotificationBadge();
+                })
                 .setNeutralButton("Настройки", (d, w) -> openNotificationAccessSettings())
                 .setNegativeButton("Закрыть", null)
                 .show();
